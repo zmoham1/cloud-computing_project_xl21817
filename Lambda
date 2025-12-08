@@ -1,0 +1,16 @@
+import json
+
+def handler(event, context):
+    print("New S3 upload event received:")
+    print(json.dumps(event, indent=2))
+
+    bucket = event['Records'][0]['s3']['bucket']['name']
+    key = event['Records'][0]['s3']['object']['key']
+
+    message = f"File uploaded: {key} in bucket: {bucket}"
+    print(message)
+
+    return {
+        "statusCode": 200,
+        "body": message
+    }
