@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Deploy EC2, RDS, and Lambda into existing Terraform VPC resources"
+
+Parameters:
+
+  EC2SubnetId:
+    Type: String
+    Default: subnet-0322a0659e7ecc4d4
+
+  EC2SecurityGroupId:
+    Type: String
+    Default: sg-0d76b04e68643e578
+
+  PrivateSubnet1:
+    Type: String
+    Default: subnet-019a44b5570f9213c
+
+  PrivateSubnet2:
+    Type: String
+    Default: subnet-0e02d43465a26ab7c
+
+  LambdaExecutionRoleArn:
+    Type: String
+    Default: arn:aws:iam::341221861106:role/service-role/lambda_function-role-zh42ndfd
+
+  DBUsername:
+    Type: String
+    Default: admin
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+
+Resources:
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow MySQL
+      VpcId: vpc-0a4615e145434e0f5
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref EC2SecurityGroupId
+
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private DB Subnets
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+
+  MyRDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: project-rds
+      AllocatedStorage: 20
+      DBInstanceClass: db.t3.micro
+      Engine: mysql
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Ref DBPassword
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      VPCSecurityGroups:
+        - !Ref DbSecurityGroup
+      PubliclyAccessible: false
+      MultiAZ: false
+      StorageType: gp2
+      BackupRetentionPeriod: 0
+      DeletionProtection: false
+    DeletionPolicy: Delete
+
+  WebServer:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-0e38b48473ea57778
+      InstanceType: t3.micro
+      KeyName: MyWindowsKeyPair
+      NetworkInterfaces:
+        - DeviceIndex: 0
+          SubnetId: !Ref EC2SubnetId
+          AssociatePublicIpAddress: true
+          GroupSet:
+            - !Ref EC2SecurityGroupId
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          mkdir -p /var/www/html
+          yum install -y httpd
+          systemctl enable httpd
+          systemctl start httpd
+          echo "<h1>Hello from CloudFormation EC2</h1>" > /var/www/html/index.html
+      Tags:
+        - Key: Name
+          Value: CFN-WebServer
+
+  MyLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: ProjectLambda
+      Handler: index.handler
+      Runtime: python3.12
+      Role: !Ref LambdaExecutionRoleArn
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              return "Hello from Lambda!"
+      Timeout: 10
+
+Outputs:
+
+  EC2InstanceId:
+    Value: !Ref WebServer
+
+  RDSEndpoint:
+    Value: !GetAtt MyRDSInstance.Endpoint.Address
+
+  LambdaName:
+    Value: !Ref MyLambdaFunction
